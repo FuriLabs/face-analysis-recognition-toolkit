@@ -739,6 +739,7 @@ FaceDetector::enroll_face(const cv::Mat& frame, int *out_progress)
         return ENROLLMENT_FAIL;
     }
 
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
     pending_enrollments_.push_back(embedding);
     int count = (int)pending_enrollments_.size();
 
@@ -814,6 +815,7 @@ FaceDetector::recognize_face(const cv::Mat& frame)
         return RECOGNITION_FAIL;
     }
 
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
     if (enrolled_embedding_.empty()) {
         g_debug("No face has been enrolled");
         return RECOGNITION_NOT_ENROLLED;
@@ -828,6 +830,7 @@ FaceDetector::recognize_face(const cv::Mat& frame)
 bool
 FaceDetector::is_enrolled() const
 {
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
     return !enrolled_embedding_.empty();
 }
 
@@ -852,6 +855,8 @@ FaceDetector::normalize_vector(const std::vector<float>& vec)
 std::string
 FaceDetector::export_enrollment_json() const
 {
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
+
     try {
         if (enrolled_embedding_.empty())
             return std::string();
@@ -867,6 +872,8 @@ FaceDetector::export_enrollment_json() const
 int
 FaceDetector::import_enrollment_json(const std::string& enrollment_json)
 {
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
+
     try {
         if (enrollment_json.empty()) {
             enrolled_embedding_.clear();

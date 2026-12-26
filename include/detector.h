@@ -113,6 +113,7 @@ private:
     std::mutex detector_mutex_;
     std::mutex recognizer_mutex_;
     std::mutex spoof_mutex_;
+    mutable std::mutex enrollment_mutex_; /* pending_enrollments_, enrolled_embedding_ */
 
     std::vector<std::vector<float>> pending_enrollments_;
     std::vector<float> enrolled_embedding_;
