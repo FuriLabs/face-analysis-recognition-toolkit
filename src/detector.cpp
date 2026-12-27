@@ -72,8 +72,9 @@ FaceDetector::init_common(const std::string& detection_model_path,
                           const std::string& recognition_model_path,
                           const std::string& anti_spoof_model_path)
 {
-    if (!find_hal("android.hardware.neuralnetworks"))
-        throw std::runtime_error("Neural Networks HAL not found in hwservicemanager");
+    bool have_nnapi = find_hal("android.hardware.neuralnetworks");
+    if (!have_nnapi)
+        g_debug("NNAPI is not available, using the CPU");
 
     detection_model_ = tflite::FlatBufferModel::BuildFromFile(detection_model_path.c_str());
     if (!detection_model_)
@@ -88,7 +89,8 @@ FaceDetector::init_common(const std::string& detection_model_path,
     nnapi_options.allow_fp16 = true;
     nnapi_options.disallow_nnapi_cpu = false;
 
-    nnapi_detection_delegate_ = TfLiteNnapiDelegateCreate(&nnapi_options);
+    if (have_nnapi)
+        nnapi_detection_delegate_ = TfLiteNnapiDelegateCreate(&nnapi_options);
     if (!nnapi_detection_delegate_) {
         g_debug("Failed to create NNAPI delegate for detection model, falling back to CPU");
     } else {
@@ -111,7 +113,8 @@ FaceDetector::init_common(const std::string& detection_model_path,
     if (!recognizer_)
         throw std::runtime_error("Failed to build recognition interpreter");
 
-    nnapi_recognition_delegate_ = TfLiteNnapiDelegateCreate(&nnapi_options);
+    if (have_nnapi)
+        nnapi_recognition_delegate_ = TfLiteNnapiDelegateCreate(&nnapi_options);
     if (!nnapi_recognition_delegate_) {
         g_debug("Failed to create NNAPI delegate for recognition model, falling back to CPU");
     } else {
@@ -137,7 +140,8 @@ FaceDetector::init_common(const std::string& detection_model_path,
         if (!anti_spoofer_)
             throw std::runtime_error("Failed to build anti-spoof interpreter");
 
-        nnapi_spoof_delegate_ = TfLiteNnapiDelegateCreate(&nnapi_options);
+        if (have_nnapi)
+            nnapi_spoof_delegate_ = TfLiteNnapiDelegateCreate(&nnapi_options);
         if (!nnapi_spoof_delegate_) {
             g_debug("Failed to create NNAPI delegate for anti-spoof model, falling back to CPU");
         } else {
@@ -735,6 +739,7 @@ FaceDetector::enroll_face(const cv::Mat& frame, int *out_progress)
         return ENROLLMENT_FAIL;
     }
 
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
     pending_enrollments_.push_back(embedding);
     int count = (int)pending_enrollments_.size();
 
@@ -810,6 +815,7 @@ FaceDetector::recognize_face(const cv::Mat& frame)
         return RECOGNITION_FAIL;
     }
 
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
     if (enrolled_embedding_.empty()) {
         g_debug("No face has been enrolled");
         return RECOGNITION_NOT_ENROLLED;
@@ -824,6 +830,7 @@ FaceDetector::recognize_face(const cv::Mat& frame)
 bool
 FaceDetector::is_enrolled() const
 {
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
     return !enrolled_embedding_.empty();
 }
 
@@ -848,6 +855,8 @@ FaceDetector::normalize_vector(const std::vector<float>& vec)
 std::string
 FaceDetector::export_enrollment_json() const
 {
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
+
     try {
         if (enrolled_embedding_.empty())
             return std::string();
@@ -863,6 +872,8 @@ FaceDetector::export_enrollment_json() const
 int
 FaceDetector::import_enrollment_json(const std::string& enrollment_json)
 {
+    std::lock_guard<std::mutex> lock(enrollment_mutex_);
+
     try {
         if (enrollment_json.empty()) {
             enrolled_embedding_.clear();
